@@ -4,250 +4,384 @@
   <meta charset="UTF-8">
   <!-- Meta tag PWA ed icone -->
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#1E88E5">
+  <meta name="theme-color" content="#0D47A1">
   <link rel="apple-touch-icon" href="icon-192.png">
-  
+
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Assistente Vocale Arpa Celtica</title>
   <style>
     * { box-sizing: border-box; }
-    body, html {
-      margin: 0; padding: 0; height: 100%; width: 100%;
+    body {
+      margin: 0 auto; padding: 12px; max-width: 700px;
       font-family: system-ui, -apple-system, sans-serif;
-      background-color: #121212; color: #FFFFFF;
-      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      background: #121212; color: #FFFFFF;
     }
-    #mic-button {
-      width: 90%; height: 80vh; background-color: #1E88E5; border: 4px solid #FFFFFF;
-      border-radius: 20px; font-size: 2.2rem; font-weight: bold; color: #FFFFFF;
-      cursor: pointer; display: flex; flex-direction: column; justify-content: center;
-      align-items: center; text-align: center; padding: 20px;
+    h1, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    button, input[type="text"] {
+      font: inherit; font-size: 1.4rem; border-radius: 12px; border: 3px solid #FFFFFF; min-height: 64px;
     }
-    #mic-button:focus, #mic-button:hover { background-color: #1565C0; outline: 4px solid #FFD54F; }
-    #status { margin-top: 15px; font-size: 1.5rem; text-align: center; color: #FFD54F; }
+    button { background: #0D47A1; color: #FFFFFF; font-weight: bold; cursor: pointer; padding: 12px; }
+    button:focus-visible, input:focus-visible { outline: 5px solid #FFD54F; outline-offset: 2px; }
+    #mic-button { width: 100%; height: 62vh; font-size: 2.4rem; }
+    #mic-button.listening { background: #B71C1C; }
+    #status { margin: 14px 0; font-size: 1.6rem; text-align: center; color: #FFD54F; min-height: 2em; }
+    .row { display: flex; gap: 10px; margin-bottom: 10px; }
+    .row > button { flex: 1; }
+    input[type="text"] { flex: 2; min-width: 0; padding: 0 12px; background: #000000; color: #FFFFFF; }
+    label.check { display: flex; align-items: center; gap: 12px; min-height: 56px; font-size: 1.15rem; }
+    label.check input { width: 32px; height: 32px; }
+    footer { font-size: 0.85rem; color: #BBBBBB; text-align: right; margin-top: 12px; }
   </style>
 </head>
-  
-<body>
 
-  <button id="mic-button" aria-label="Tocca un punto qualsiasi per pronunciare la tonalità dell'arpa">
-    Tocca lo schermo<br><br>per parlare
-  </button>
-  
-  <div id="status" aria-live="assertive" role="alert">Pronto. Tocca per ascoltare.</div>
+<body>
+  <main>
+    <h1>Assistente Vocale Arpa Celtica</h1>
+
+    <button id="mic-button" type="button">Parla</button>
+
+    <div id="status">Tocca "Parla", attendi il segnale acustico, poi di' una tonalità. Di' "aiuto" per i comandi.</div>
+    <div id="live" class="sr-only" aria-live="assertive"></div>
+
+    <div class="row">
+      <button id="repeat-button" type="button">Ripeti</button>
+      <button id="help-button" type="button">Aiuto</button>
+    </div>
+
+    <form id="text-form" class="row">
+      <label for="text-input" class="sr-only">Scrivi una tonalità</label>
+      <input id="text-input" type="text" placeholder="Scrivi: la minore" autocomplete="off">
+      <button type="submit">Invia</button>
+    </form>
+
+    <label class="check">
+      <input id="reader-mode" type="checkbox">
+      Leggi le risposte con il lettore di schermo (disattiva la voce dell'app)
+    </label>
+  </main>
+
+  <footer>BREVETTO MECCANICO 1.2.0 – 1894</footer>
+
+  <script id="logica">
+    // ---- Teoria musicale e modello dell'arpa ----
+    const NOTES = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+    const NATURAL = [0, 2, 4, 5, 7, 9, 11];
+    // Arpa in Mi bemolle: altezza di ogni corda [levetta giù, levetta su], in semitoni da Do
+    const STRINGS = [[0, 1], [2, 3], [3, 4], [5, 6], [7, 8], [8, 9], [10, 11]];
+
+    const SCALES = {
+      maj: ['maggiore', [0, 2, 4, 5, 7, 9, 11]],
+      min: ['minore', [0, 2, 3, 5, 7, 8, 10]]
+    };
+    const QUALITIES = { '': 'maj', 'maggiore': 'maj', 'minore': 'min' };
+
+    function spell(root, steps, semitones) {
+      const letter = (root.letter + steps) % 7;
+      const pitch = (NATURAL[root.letter] + root.alter + semitones + 12) % 12;
+      const alter = ((pitch - NATURAL[letter] + 18) % 12) - 6;
+      return { letter, pitch, alter };
+    }
+
+    function noteName(n) {
+      const suffix = { '-1': ' bemolle', 0: '', 1: ' diesis' };
+      return NOTES[n.letter] + suffix[n.alter];
+    }
+
+    // Posizione di ogni levetta (0 giù, 1 su). null se la tonalità non è ottenibile.
+    function solve(notes) {
+      const levers = {};
+      for (const n of notes) {
+        const pos = STRINGS[n.letter].indexOf(n.pitch);
+        if (pos < 0) return null;
+        levers[n.letter] = pos;
+      }
+      return levers;
+    }
+
+    const list = indexes => indexes.map(i => NOTES[i]).join('; ');
+    const byPosition = (levers, pos) => Object.keys(levers).map(Number).filter(i => levers[i] === pos);
+
+    function answer({ root, mode }) {
+      const [label, scale] = SCALES[mode];
+      const tonic = noteName(spell(root, 0, 0));
+      const name = `${tonic} ${label}`;
+      const levers = solve(scale.map((semi, step) => spell(root, step, semi)));
+      if (!levers) {
+        return { speech: `La tonalità di ${name} non si può impostare con le levette.` };
+      }
+      const up = byPosition(levers, 1);
+      const down = byPosition(levers, 0);
+      let text;
+      if (!up.length) text = 'Tutte le levette abbassate.';
+      else if (!down.length) text = 'Tutte le levette alzate.';
+      else text = `Alza: ${list(up)}. ` + (down.length <= 2 ? `Lascia giù: ${list(down)}.` : 'Le altre giù.');
+      return { speech: `${name}. ${text}`, name, levers };
+    }
+
+    // ---- Interpretazione del comando ----
+    function normalize(raw) {
+      return raw.toLowerCase()
+        .replace(/[♯#]/g, ' diesis ')
+        .replace(/♭/g, ' bemolle ')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .replace(/\b(do|re|mi|fa|sol|la|si)(diesis|bemolle)\b/g, '$1 $2')
+        .replace(/\bbe molle\b/g, 'bemolle')
+        .replace(/\b(bemole|bimolle)\b/g, 'bemolle')
+        .replace(/\b(diesi|dies)\b/g, 'diesis')
+        .replace(/\b(min|minor|minori|m)\b/g, 'minore')
+        .replace(/\b(maj|major|maggiori)\b/g, 'maggiore')
+        .replace(/\s+/g, ' ').trim();
+    }
+
+    const COMMANDS = {
+      help: /^(aiuto|istruzioni|comandi)$/,
+      repeat: /^(ripeti|ripetere|di nuovo)$/,
+      changes: /^(cambio|cambia|differenze|differenza)$/,
+      list: /^(elenco|lista|tonalita disponibili|elenco tonalita)$/,
+      slower: /^(piu lento|piu piano|rallenta)$/,
+      faster: /^(piu veloce|accelera)$/,
+      stop: /^(stop|basta|silenzio|annulla)$/
+    };
+
+    // Il comando deve essere compreso per intero: in caso di dubbio non si indovina.
+    function parse(raw) {
+      const text = normalize(raw);
+      for (const [command, pattern] of Object.entries(COMMANDS)) {
+        if (pattern.test(text)) return { command };
+      }
+      const cleaned = text
+        .replace(/\bla (?=(accordo|tonalita)\b)/g, '')
+        .replace(/\b(accordo|tonalita|di|in|dammi|vorrei|voglio|suona|per favore|il|l|un)\b/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+      const match = cleaned.match(/^(do|re|mi|fa|sol|la|si)(?: (diesis|bemolle))?(?: (.+))?$/);
+      if (!match) return null;
+      const [, note, accidental, rest = ''] = match;
+      if (!Object.prototype.hasOwnProperty.call(QUALITIES, rest)) return null;
+      return {
+        root: {
+          letter: NOTES.findIndex(n => n.toLowerCase() === note),
+          alter: accidental === 'diesis' ? 1 : accidental === 'bemolle' ? -1 : 0
+        },
+        mode: QUALITIES[rest]
+      };
+    }
+
+    function changesBetween(from, to) {
+      const up = [], down = [];
+      for (let i = 0; i < 7; i++) {
+        if (from.levers[i] !== to.levers[i]) (to.levers[i] ? up : down).push(i);
+      }
+      let speech = `Da ${from.name} a ${to.name}.`;
+      if (up.length) speech += ` Alza: ${list(up)}.`;
+      if (down.length) speech += ` Abbassa: ${list(down)}.`;
+      if (!up.length && !down.length) speech += ' Nessuna levetta da muovere.';
+      return speech;
+    }
+  </script>
 
   <script>
-    const tonalityRules = [
-      // MINORI
-      {
-        keys: ['do minore'],
-        speech: 'Do minore. Tutte le levette abbassate.'
-      },
-      {
-        keys: ['sol minore'],
-        speech: 'Sol minore. Alza: La. Le altre giù.'
-      },
-      {
-        keys: ['re minore'],
-        speech: 'Re minore. Alza: Mi; La. Le altre giù.'
-      },
-      {
-        keys: ['la minore'],
-        speech: 'La minore. Alza: Mi; La; Si. Le altre giù.'
-      },
-      {
-        keys: ['mi minore'],
-        speech: 'Mi minore. Alza: Mi; Fa; La; Si. Le altre giù.'
-      },
-      {
-        keys: ['si minore'],
-        speech: 'Si minore. Alza: Do; Mi; Fa; La; Si. Lascia giù: Re; Sol.'
-      },
-      {
-        keys: ['fa diesis minore', 'fa # minore'],
-        speech: 'Fa diesis minore. Alza: Do; Mi; Fa; Sol; La; Si. Lascia giù: Re.'
-      },
-      {
-        keys: ['do diesis minore', 'do # minore'],
-        speech: 'Do diesis minore. Tutte le levette alzate.'
-      },
+    const HELP = 'Di\' una tonalità, per esempio: La minore, oppure Si bemolle maggiore. ' +
+      'Le levette vanno regolate in tutte le ottave che suoni. ' +
+      'Altri comandi: ripeti; cambio, per sapere quali levette muovere tra le ultime due tonalità; elenco; più lento; più veloce; stop.';
+    const AVAILABLE = 'Tonalità maggiori: Mi bemolle; Si bemolle; Fa; Do; Sol; Re; La; Mi. ' +
+      'Tonalità minori: Do; Sol; Re; La; Mi; Si; Fa diesis; Do diesis.';
 
-      // MAGGIORI
-      {
-        keys: ['mi bemolle'],
-        speech: 'Mi bemolle maggiore. Tutte le levette abbassate.'
-      },
-      {
-        keys: ['si bemolle'],
-        speech: 'Si bemolle maggiore. Alza: La. Le altre giù.'
-      },
-      {
-        keys: ['fa maggiore', 'fa'],
-        speech: 'Fa maggiore. Alza: Mi; La. Le altre giù.'
-      },
-      {
-        keys: ['do maggiore', 'do'],
-        speech: 'Do maggiore. Alza: Mi; La; Si. Le altre giù.'
-      },
-      {
-        keys: ['sol maggiore', 'sol'],
-        speech: 'Sol maggiore. Alza: Mi; Fa; La; Si. Le altre giù.'
-      },
-      {
-        keys: ['re maggiore', 're'],
-        speech: 'Re maggiore. Alza: Do; Mi; Fa; La; Si. Lascia giù: Re; Sol.'
-      },
-      {
-        keys: ['la maggiore', 'la'],
-        speech: 'La maggiore. Alza: Do; Mi; Fa; Sol; La; Si. Lascia giù: Re.'
-      },
-      {
-        keys: ['mi maggiore', 'mi'],
-        speech: 'Mi maggiore. Tutte le levette alzate.'
-      }
-    ];
+    const $ = id => document.getElementById(id);
+    const micBtn = $('mic-button'), statusDiv = $('status'), liveDiv = $('live'), readerBox = $('reader-mode');
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const synth = window.speechSynthesis;
 
-    const micBtn = document.getElementById('mic-button');
-    const statusDiv = document.getElementById('status');
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    // Preferenze salvate sul dispositivo (se il browser lo consente)
+    function load(key, fallback) {
+      try { const v = localStorage.getItem('arpa.' + key); return v === null ? fallback : JSON.parse(v); }
+      catch (e) { return fallback; }
+    }
+    function save(key, value) {
+      try { localStorage.setItem('arpa.' + key, JSON.stringify(value)); } catch (e) {}
+    }
 
-    let selectedVoice = null;
-    let recognition = null;
-    let isListening = false;
-    let hasResponded = false;
+    let rate = load('rate', 0.85);
+    let history = load('history', []);
+    let lastSpeech = '';
+    let voice = null;
+
+    readerBox.checked = load('reader', false) || !synth;
+    readerBox.disabled = !synth;
+    readerBox.addEventListener('change', () => {
+      save('reader', readerBox.checked);
+      if (synth) synth.cancel();
+      say(readerBox.checked ? 'Risposte affidate al lettore di schermo.' : 'Voce dell\'app attiva.');
+    });
 
     function loadVoices() {
-      const voices = window.speechSynthesis.getVoices();
-      const italianVoices = voices.filter(v => v.lang.startsWith('it'));
-
-      selectedVoice = 
-        italianVoices.find(v => v.name.includes('Elsa')) ||
-        italianVoices.find(v => v.name.includes('Cosimo')) ||
-        italianVoices.find(v => v.name.includes('Alice')) ||
-        italianVoices.find(v => v.name.includes('Federica')) ||
-        italianVoices.find(v => v.name.includes('Google italiano')) ||
-        italianVoices.find(v => v.name.toLowerCase().includes('female')) ||
-        italianVoices[0] || null;
+      const italian = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith('it'));
+      const preferred = ['Elsa', 'Alice', 'Federica', 'Cosimo', 'Google italiano'];
+      voice = preferred.map(n => italian.find(v => v.name.includes(n))).find(Boolean) || italian[0] || null;
     }
+    if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 
-    if (typeof speechSynthesis !== 'undefined') {
-      loadVoices();
-      if (speechSynthesis.onvoiceschanged !== undefined) {
-        speechSynthesis.onvoiceschanged = loadVoices;
-      }
-    }
-
-    function speak(text, onCompleteCallback = null) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'it-IT';
-      
-      if (selectedVoice) {
-        utterance.voice = selectedVoice;
-      }
-
-      utterance.rate = 0.85;
-      utterance.pitch = 1.0;
-
+    // Una sola voce alla volta: o quella dell'app, o quella del lettore di schermo
+    function say(text) {
       statusDiv.textContent = text;
-
-      if (onCompleteCallback) {
-        utterance.onend = () => {
-          setTimeout(onCompleteCallback, 300);
-        };
+      liveDiv.textContent = '';
+      if (synth) synth.cancel();
+      if (readerBox.checked) {
+        setTimeout(() => { liveDiv.textContent = text; }, 100);
+        return;
       }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'it-IT';
+      if (voice) u.voice = voice;
+      u.rate = rate;
+      synth.speak(u);
+    }
+    function respond(text) { lastSpeech = text; say(text); }
 
-      window.speechSynthesis.speak(utterance);
+    // Segnali acustici: acuto = in ascolto, grave = comando non riuscito
+    let audio = null;
+    function unlockAudio() {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audio) audio = new Ctx();
+      if (audio.state === 'suspended') audio.resume();
+    }
+    function beep(frequency) {
+      if (navigator.vibrate) navigator.vibrate(60);
+      if (!audio) return;
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = frequency;
+      gain.gain.value = 0.2;
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + 0.15);
     }
 
-    // Normalizzazione del testo vocale
-    function normalizeTranscript(rawText) {
-      let text = rawText.toLowerCase();
-      // Rimuove la punteggiatura
-      text = text.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g, " ");
-      // Sostituisce le contrazioni e abbreviazioni di "minore"
-      text = text.replace(/\b(min|minor|minori|m)\b/g, "minore");
-      // Normalizza gli spazi multipli
-      return text.replace(/\s+/g, " ").trim();
+    function execute(parsed, raw) {
+      if (!parsed) {
+        beep(220);
+        respond(`Ho capito: ${raw}. Non è un comando riconosciuto. Di' per esempio La minore, oppure aiuto.`);
+        return;
+      }
+      switch (parsed.command) {
+        case 'help': return respond(HELP);
+        case 'list': return respond(AVAILABLE);
+        case 'repeat': return say(lastSpeech || 'Non c\'è ancora nulla da ripetere.');
+        case 'stop': if (synth) synth.cancel(); statusDiv.textContent = 'Fermato.'; return;
+        case 'slower':
+        case 'faster':
+          rate = Math.round(Math.min(1.45, Math.max(0.55, rate + (parsed.command === 'faster' ? 0.15 : -0.15))) * 100) / 100;
+          save('rate', rate);
+          return say('Velocità modificata. ' + (lastSpeech || ''));
+        case 'changes':
+          return respond(history.length < 2
+            ? 'Servono almeno due tonalità diverse per calcolare il cambio.'
+            : changesBetween(history[0], history[1]));
+      }
+      const result = answer(parsed);
+      if (result.levers && (!history.length || history[history.length - 1].name !== result.name)) {
+        history = [...history, { name: result.name, levers: result.levers }].slice(-2);
+        save('history', history);
+      }
+      respond(result.speech);
     }
 
-    if (SpeechRecognition) {
-      recognition = new SpeechRecognition();
-      recognition.lang = 'it-IT';
-      recognition.continuous = false;
-      recognition.interimResults = false;
+    // ---- Riconoscimento vocale ----
+    let active = null; // sessione di ascolto in corso
 
-      recognition.onresult = (event) => {
-        if (hasResponded) return;
-        hasResponded = true;
-
-        const rawTranscript = event.results[0][0].transcript;
-        const normalized = normalizeTranscript(rawTranscript);
-        let matchFound = false;
-
-        for (let rule of tonalityRules) {
-          for (let key of rule.keys) {
-            if (normalized.includes(key)) {
-              speak(rule.speech);
-              matchFound = true;
-              break;
-            }
-          }
-          if (matchFound) break;
-        }
-
-        if (!matchFound) {
-          speak('Ho capito ' + rawTranscript + ', ma non è una tonalità riconosciuta. Riprova pronunciando ad esempio La minore o Sol maggiore.');
-        }
-      };
-
-      recognition.onerror = () => {
-        if (!hasResponded) {
-          hasResponded = true;
-          speak('Errore di ascolto. Riproviamo.');
-        }
-      };
-
-      recognition.onend = () => {
-        isListening = false;
-      };
-
-      const initiateFlow = () => {
-        if (isListening) return;
-        isListening = true;
-        hasResponded = false;
-
-        speak('In ascolto. Pronuncia la tonalità.', () => {
-          try {
-            recognition.start();
-          } catch (e) {
-            isListening = false;
-          }
-        });
-      };
-
-      micBtn.addEventListener('click', initiateFlow);
-      window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space') { 
-          e.preventDefault(); 
-          initiateFlow(); 
-        }
-      });
-    } else {
-      speak('Il browser non supporta il riconoscimento vocale diretto.');
+    function setListening(on) {
+      micBtn.classList.toggle('listening', on);
+      micBtn.textContent = on ? 'Annulla' : 'Parla';
     }
+
+    function listen() {
+      unlockAudio();
+      if (active) { // secondo tocco: annulla
+        active.abort();
+        active = null;
+        setListening(false);
+        statusDiv.textContent = 'Ascolto annullato.';
+        beep(220);
+        return;
+      }
+      if (synth) synth.cancel(); // il tocco interrompe la voce
+      if (!Recognition) {
+        respond('Questo browser non riconosce la voce. Usa il campo di testo, anche con la dettatura della tastiera.');
+        return;
+      }
+      const rec = new Recognition();
+      rec.lang = 'it-IT';
+      rec.maxAlternatives = 5;
+      let done = false;
+      let watchdog = 0;
+      const finish = () => {
+        clearTimeout(watchdog);
+        active = null;
+        setListening(false);
+      };
+      const fail = message => {
+        if (done || active !== rec) return;
+        done = true;
+        finish();
+        beep(220);
+        respond(message);
+      };
+      rec.onstart = () => { if (active === rec) beep(880); };
+      rec.onresult = event => {
+        if (done || active !== rec) return;
+        done = true;
+        finish();
+        const heard = Array.from(event.results[0], a => a.transcript);
+        const understood = heard.find(t => parse(t));
+        execute(understood ? parse(understood) : null, understood || heard[0]);
+      };
+      rec.onerror = event => {
+        const messages = {
+          'not-allowed': 'Microfono non autorizzato. Consenti l\'accesso nelle impostazioni del browser.',
+          'service-not-allowed': 'Riconoscimento vocale non disponibile. Controlla che dettatura e microfono siano attivi.',
+          'no-speech': 'Non ho sentito nulla. Tocca Parla e riprova.',
+          'audio-capture': 'Nessun microfono disponibile.',
+          'network': 'Il riconoscimento vocale richiede la connessione a Internet. Puoi usare il campo di testo.'
+        };
+        fail(messages[event.error] || 'Errore di ascolto. Tocca Parla e riprova.');
+      };
+      rec.onend = () => fail('Non ho sentito nulla. Tocca Parla e riprova.');
+      active = rec;
+      setListening(true);
+      statusDiv.textContent = 'In ascolto.';
+      try {
+        rec.start(); // chiamata direttamente dal tocco: richiesto da alcuni browser
+        watchdog = setTimeout(() => { rec.abort(); fail('Ascolto scaduto. Tocca Parla e riprova.'); }, 10000);
+      } catch (e) {
+        fail('Impossibile avviare il microfono. Riprova.');
+      }
+    }
+
+    micBtn.addEventListener('click', listen);
+    $('repeat-button').addEventListener('click', () => execute({ command: 'repeat' }));
+    $('help-button').addEventListener('click', () => execute({ command: 'help' }));
+    $('text-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const value = $('text-input').value.trim();
+      if (!value) return;
+      unlockAudio();
+      execute(parse(value), value);
+      $('text-input').value = '';
+    });
+    // Barra spaziatrice o pedale: avvia l'ascolto (non mentre si usa un altro controllo)
+    window.addEventListener('keydown', event => {
+      if (event.code !== 'Space' || event.repeat) return;
+      if (event.target !== micBtn && event.target.closest('button, input')) return;
+      event.preventDefault();
+      listen();
+    });
   </script>
   <script>
     // Registrazione Service Worker per supporto Offline/PWA
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => {
-            console.log('Service Worker registrato con successo:', reg.scope);
-          })
-          .catch((err) => {
-            console.error('Errore registrazione Service Worker:', err);
-          });
+          .catch(err => console.error('Errore registrazione Service Worker:', err));
       });
     }
   </script>

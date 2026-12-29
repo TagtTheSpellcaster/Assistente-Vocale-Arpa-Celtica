@@ -1,9 +1,8 @@
 # Assistente Vocale Arpa Celtica (PWA)
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Web%20%7C%20PWA-orange)
-![Accessibility](https://img.shields.io/badge/accessibility-WCAG%20AAA-purple)
 
 Un'applicazione web progressiva (PWA) progettata specificamente con criteri di accessibilità elevati per musicisti e arpinisti non vedenti o ipovedenti. Permette di consultare verbalmente e a mani libere le configurazioni delle levette (semitoni) dell'arpa celtica per diverse tonalità maggiori e minori.
 
@@ -24,17 +23,18 @@ Il progetto si compone dei seguenti file da inserire nella medesima cartella sul
 ```
 ├── index.html       # Applicazione principale e interfaccia utente
 ├── manifest.json    # File di configurazione PWA (meta-dati)
-├── sw.js            # Service Worker per la gestione della cache offline
+├── sw.js            # Service Worker per la gestione della cache offline (il riconoscimento vocale può comunque richiedere la connessione)
 └── README.md        # Documentazione del progetto
 ```
 
 ## Funzionalità e Accessibilità
 
-* Schermo come unico pulsante gigante: L'intera superficie della pagina funge da area di contatto. Un tocco in qualsiasi punto attiva l'ascolto vocale.
-* Supporto Tastiera / Pedale USB: Premendo la Barra Spaziatrice si avvia l'ascolto a mani libere.
-* Dizione scandita e distaccata: I nomi delle note da sollevare sono separati da un punto e virgola (;) anziché dalla congiunzione "e", favorendo una scansione ritmica netta da parte dei lettori di schermo.
-* Temporizzazione intelligente anti-sovrapposizione: Il microfono viene attivato esclusivamente al termine del messaggio vocale guida dell'app ("In ascolto..."), evitando che l'altoparlante interferisca con il microfono.
-* Selezione prioritaria delle voci naturali: Il sistema rileva e seleziona automaticamente le voci italiane femminili e naturali disponibili sul sistema operativo (es. Microsoft Elsa su Windows, Alice/Federica su iOS/macOS, o voci ad alta qualità su Android).
+* Pulsante "Parla" grande; un secondo tocco annulla l'ascolto, un tocco durante la risposta la interrompe.
+* Barra spaziatrice o pedale USB per avviare l'ascolto.
+* Segnale acustico acuto quando il microfono è attivo, grave se il comando non riesce.
+* Il comando deve essere compreso per intero: in caso di dubbio l'app lo dice e non risponde con un'altra tonalità.
+* Campo di testo per i browser senza riconoscimento vocale.
+* Opzione per usare la voce del lettore di schermo al posto di quella dell'app.
 
 ## Compatibilità Browser e Piattaforme
 
@@ -72,16 +72,17 @@ Per accedere alle API vocali e consentire l'installazione PWA, la pagina deve es
 
 ### Modalità d'Uso Vocale
 
-1. Tocca lo schermo (o premi la barra spaziatrice).
-2. Attendi che la voce guida dica "In ascolto. Pronuncia la tonalità."
-3. Pronuncia la tonalità desiderata.
-   * Esempi validi:
-     * "Do maggiore" oppure semplicemente "Do"
-     * "La minore"
-     * "Mi bemolle"
-     * "Sol minore"
-     * "Fa diesis minore"
-4. L'assistente leggerà la configurazione delle levette.
+1. Tocca "Parla" (o premi la barra spaziatrice).
+2. Attendi il segnale acustico.
+3. Pronuncia il comando.
+
+| Comando | Risposta |
+| --- | --- |
+| "La minore", "Si bemolle", "Fa diesis minore" | Posizione di tutte le levette per la tonalità |
+| "Cambio" | Levette da muovere tra le ultime due tonalità richieste |
+| "Ripeti", "Aiuto", "Elenco", "Più lento", "Più veloce", "Stop" | Controllo |
+
+Se una tonalità non è ottenibile (es. Si maggiore), l'app lo dice.
 
 ## Configurazione Tonalità (Accordatura Standard Mi♭)
 
@@ -98,4 +99,4 @@ Per accedere alle API vocali e consentire l'installazione PWA, la pagina deve es
 
 ## Licenza
 
-Questo progetto è distribuito sotto Licenza MIT (versione 1.0.0). Libero di essere utilizzato, modificato e redistribuito.
+Questo progetto è distribuito sotto Licenza MIT (BREVETTO MECCANICO 1.2.0 – 1894). Libero di essere utilizzato, modificato e redistribuito.
